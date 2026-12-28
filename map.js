@@ -17,7 +17,7 @@
   const maxScale = 12000;
   const radius = count => Math.min(22, 6 + 1.9 * Math.sqrt(count));
   const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
-  const routeName = ({ from, to }) => places[from].name + ' to ' + places[to].name;
+  const routeName = ({ from, to }) => from === to ? 'Within ' + places[from].name : places[from].name + ' to ' + places[to].name;
   const visiblePerson = person => !side.value || person.id.startsWith(side.value);
   const visibleLink = index => visiblePerson(byId.get(links[index].child)) &&
     visiblePerson(byId.get(links[index].parent));
@@ -213,14 +213,14 @@
     const pairs = route.links.filter(visibleLink);
     const a = positions[route.from];
     const b = positions[route.to];
-    if (!pairs.length || !a || !b || a === b) return;
+    if (!pairs.length || !a || !b || (a === b && route.from !== route.to)) return;
     if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > width + 30 ||
         Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > height + 30) return;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const length = Math.hypot(dx, dy);
-    if (length < radius(a.count) + radius(b.count) + 7) return;
-    const normal = [-dy / length, dx / length];
+    if (a !== b && length < radius(a.count) + radius(b.count) + 7) return;
+    const normal = length ? [-dy / length, dx / length] : [0, -1];
     const bend = Math.min(75, length * .24);
     const variants = new Map();
     for (const pair of pairs) {
@@ -241,10 +241,15 @@
         const magnitude = Math.hypot(vx, vy);
         return [point.x + vx / magnitude * gap, point.y + vy / magnitude * gap];
       };
-      const start = tip(a, radius(a.count) + 2);
-      const end = tip(b, radius(b.count) + 2);
-      const angle = Math.atan2(end[1] - control[1], end[0] - control[0]) * 180 / Math.PI;
-      const path = 'M' + start.join(' ') + ' Q' + control.join(' ') + ' ' + end.join(' ');
+      const gap = radius(a.count) + 2;
+      const start = a === b ? [a.x - gap * .7, a.y - gap * .7] : tip(a, gap);
+      const end = a === b ? [a.x + gap * .7, a.y - gap * .7] : tip(b, radius(b.count) + 2);
+      const loop = gap + 16 + lane * 9;
+      const lastControl = a === b ? [a.x + loop, a.y - loop * 1.7] : control;
+      const angle = Math.atan2(end[1] - lastControl[1], end[0] - lastControl[0]) * 180 / Math.PI;
+      const path = 'M' + start.join(' ') + (a === b ?
+        ' C' + [a.x - loop, lastControl[1]].join(' ') + ' ' + lastControl.join(' ') :
+        ' Q' + control.join(' ')) + ' ' + end.join(' ');
       group.append(svg('path', { d: path, class: 'map-hit' }));
       const stroke = svg('g', { class: css + (!highlighted && active ? ' map-muted' : '') });
       stroke.append(svg('path', { d: path, class: 'map-shaft' }),
@@ -254,7 +259,7 @@
     }
     if (pairs.length > 1) {
       const x = mid[0] + normal[0] * bend / 2;
-      const y = mid[1] + normal[1] * bend / 2;
+      const y = mid[1] + normal[1] * (a === b ? radius(a.count) + 22 : bend / 2);
       const box = { left: x - 9, right: x + 9, top: y - 9, bottom: y + 9 };
       if (!labels.some(label => overlap(label, box))) {
         group.append(svg('text', { x, y, class: 'map-count' }, String(pairs.length)));

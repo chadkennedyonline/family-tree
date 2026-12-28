@@ -13,7 +13,6 @@
   --ring-3: #ebeadb;
   --ring-4: #f0e7d7;
   --ring-5: #f6ecdf;
-  --unknown: #f1eee9;
   --probable: #e8dcec;
   --highlight: #f5d7a0;
 }
@@ -32,7 +31,6 @@
     --ring-3: #434438;
     --ring-4: #484136;
     --ring-5: #4b3f3a;
-    --unknown: #303130;
     --probable: #494052;
     --highlight: #654b2c;
   }
@@ -65,12 +63,12 @@ p { margin: .55rem 0 .85rem; }
 .legend i { width: 1.33rem; height: .87rem; border: 2px solid var(--edge); background: var(--ring-2); }
 .legend .probable { border-style: dashed; background: var(--probable); }
 .legend .reported { border-style: dotted; }
-.legend .unknown { background: var(--unknown); border-color: var(--line); }
-.fan-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: .3rem; background: var(--surface); overscroll-behavior-inline: contain; }
-.fan-scroll svg { width: 100%; height: auto; display: block; overflow: visible; }
-@media screen and (width < 700px) {
-  .fan-scroll svg { min-width: 72rem; }
-}
+.fan-fit { margin: 0 0 .5rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: .25rem; font: inherit; padding: .25rem .6rem; cursor: pointer; }
+.fan-scroll { width: min(100vw - 3rem, 125rem); margin-left: 50%; transform: translateX(-50%); max-height: 80svh; overflow: auto; border: 1px solid var(--line); border-radius: .3rem; background: var(--surface); overscroll-behavior-inline: contain; }
+.fan-scroll svg { display: block; height: auto; }
+.fan-scroll.fitted { max-height: none; }
+.fan-scroll.fitted svg { width: 100%; min-width: 75rem; }
+.fan-print { display: none; }
 .segment path { stroke: var(--edge); stroke-width: 1.8; fill: var(--ring-1); }
 .ring-2 path { fill: var(--ring-2); }
 .ring-3 path { fill: var(--ring-3); }
@@ -78,10 +76,8 @@ p { margin: .55rem 0 .85rem; }
 .ring-5 path { fill: var(--ring-5); }
 .probable path { fill: var(--probable); stroke-dasharray: 6 4; stroke-width: 2.3; }
 .reported path { stroke-dasharray: 1 4; stroke-width: 2.5; stroke-linecap: round; }
-.unknown path { fill: var(--unknown); stroke: var(--line); }
-.segment text { fill: var(--ink); font-size: 14px; font-weight: 650; text-anchor: middle; pointer-events: none; }
-.segment.ring-5 text { font-size: 13px; }
-.segment.unknown text, .segment .fan-years { font-size: 12px; font-weight: 500; fill: var(--muted); }
+.segment text { fill: var(--ink); font: 650 14px ui-monospace, Consolas, monospace; text-anchor: middle; pointer-events: none; }
+.segment .fan-years { font-size: 12px; font-weight: 500; fill: var(--muted); }
 .segment.root text { font: bold 21px Georgia, serif; }
 a.segment:hover path, a.segment:focus-visible path { fill: var(--highlight); stroke: var(--focus); stroke-width: 4; }
 a.segment:hover text, a.segment:focus-visible text { text-decoration: underline; }
@@ -91,11 +87,10 @@ a.segment:hover text, a.segment:focus-visible text { text-decoration: underline;
 .directory ul { padding: 0; margin: 0; list-style: none; }
 .directory li { display: flex; justify-content: space-between; gap: .75rem; border-bottom: 1px solid var(--line); padding: .19rem 0; }
 .directory span { color: var(--muted); font-size: .8rem; }
-.article-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem); grid-template-rows: auto 1fr; column-gap: clamp(1.2rem, 4vw, 3rem); }
-.lead { grid-column: 1; font-size: 1.12rem; }
-.article-body { grid-column: 1; min-width: 0; }
-.article-body p { max-width: 70ch; }
-.infobox { grid-column: 2; grid-row: 1 / 3; align-self: start; border: 1px solid var(--line); background: var(--surface); }
+.article-layout { display: flow-root; overflow-wrap: anywhere; }
+.lead { font-size: 1.12rem; }
+.lead, .article-body section { display: flow-root; }
+.infobox { float: right; width: clamp(14rem, 28%, 19rem); margin: 0 0 1rem clamp(1.2rem, 4vw, 3rem); border: 1px solid var(--line); background: var(--surface); }
 .infobox h2 { font-size: 1.25rem; text-align: center; margin: 0; padding: .65rem; background: var(--ring-1); }
 .infobox figure { margin: .7rem; text-align: center; }
 .infobox img { width: 100%; max-height: 20rem; object-fit: contain; }
@@ -107,7 +102,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .contents { width: fit-content; margin-top: .6rem; padding: .55rem 1rem; border: 1px solid var(--line); background: var(--surface); }
 .contents ol { margin: .15rem 0; padding-left: 1.35rem; }
 .article-body h2 { border-bottom: 1px solid var(--line); padding-bottom: .22rem; }
-.cite { font-size: .72em; line-height: 0; vertical-align: super; padding-left: .14em; }
+.cite { font-size: .72em; line-height: 0; vertical-align: super; padding-left: .14em; white-space: nowrap; }
 .cite a { text-decoration: none; }
 .cite a:hover { text-decoration: underline; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .8rem; }
@@ -121,16 +116,18 @@ figcaption { line-height: 1.4; padding-top: .35rem; }
 @media (max-width: 42rem) {
   .frame { width: calc(100% - 1.4rem); }
   .article-layout, .directory { display: block; }
-  .infobox { margin: .8rem 0 1rem; max-width: 30rem; }
+  .infobox { float: none; width: 100%; margin: .8rem 0 1rem; max-width: 30rem; }
   .directory section { margin-bottom: 1.3rem; }
 }
 @media print {
-  :root { color-scheme: light; --paper: white; --surface: white; --ink: black; --muted: #333; --line: #999; --link: #174065; --edge: #444; --ring-1: #e4ebdf; --ring-2: #eaeedc; --ring-3: #efecdf; --ring-4: #f3ebdd; --ring-5: #f7efe4; --unknown: #f3f1ed; }
+  :root { color-scheme: light; --paper: white; --surface: white; --ink: black; --muted: #333; --line: #999; --link: #174065; --focus: #a34313; --edge: #444; --ring-1: #e4ebdf; --ring-2: #eaeedc; --ring-3: #efecdf; --ring-4: #f3ebdd; --ring-5: #f7efe4; --probable: #e8dcec; --highlight: #f5d7a0; }
   body { font-size: 10pt; }
   .frame { width: 100%; }
-  .masthead, .switcher, .skip, #search, label[for=search] { display: none; }
+  .masthead, .switcher, .fan-fit, .skip, #search, label[for=search] { display: none; }
   .infobox, .gallery figure, .fan-scroll { break-inside: avoid; }
-  .fan-scroll { overflow: visible; print-color-adjust: exact; }
-  .fan-scroll svg { min-width: 0; }
+  .fan-scroll { width: 100%; margin: 0; transform: none; max-height: none; overflow: visible; print-color-adjust: exact; }
+  .fan-scroll svg, .fan-scroll.fitted svg { width: 100%; min-width: 0; height: auto; }
+  .fan-print { display: block; columns: 2; padding-left: 1.25rem; }
+  .fan-print ul { padding-left: 1.1rem; }
   h1, h2, h3 { break-after: avoid; }
 }
