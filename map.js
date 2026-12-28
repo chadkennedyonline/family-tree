@@ -1,0 +1,444 @@
+(() => {
+  'use strict';
+  const get = id => document.getElementById('map-' + id);
+  const { people, places, links, routes } = JSON.parse(get('data').textContent);
+  const byId = new Map(people.map(person => [person.id, person]));
+  const view = get('view');
+  const land = get('land');
+  const routeLayer = get('routes');
+  const markerLayer = get('markers');
+  const side = get('side');
+  const search = get('search');
+  const personSelect = get('person');
+  const placeSelect = get('browse-place');
+  const routeSelect = get('browse-route');
+  const detailTitle = get('detail-title');
+  const detailContent = get('detail-content');
+  const maxScale = 12000;
+  const radius = count => Math.min(22, 6 + 1.9 * Math.sqrt(count));
+  const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
+  const routeName = ({ from, to }) => places[from].name + ' to ' + places[to].name;
+  const visiblePerson = person => !side.value || person.id.startsWith(side.value);
+  const visibleLink = index => visiblePerson(byId.get(links[index].child)) &&
+    visiblePerson(byId.get(links[index].parent));
+  const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const gradeClass = grade => grade === 'family says' ? 'map-dotted' : grade === 'probable' ? 'map-dashed' : '';
+  const gradeLabel = grade => grade === 'family says' ? 'Family reported' : grade.charAt(0).toUpperCase() + grade.slice(1);
+  const sideClass = index => links[index].child.startsWith('C') ? 'map-chad' : 'map-rachael';
+  const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  let width = 0;
+  let height = 0;
+  let scale = 1;
+  let center = [0, 0];
+  let preset = 'world';
+  let selectedPerson = '';
+  let selectedDetail;
+  let family = new Set();
+  let familyLinks = new Set();
+  let members = [];
+  let frame;
+
+  const adjacent = [new Map(), new Map()];
+  for (const [index, { parent, child }] of links.entries()) {
+    for (const [table, from, to] of [[adjacent[0], child, parent], [adjacent[1], parent, child]]) {
+      if (!table.has(from)) table.set(from, []);
+      table.get(from).push([to, index]);
+    }
+  }
+
+  function findFamily() {
+    family = new Set();
+    familyLinks = new Set();
+    if (!selectedPerson) return;
+    // Walk each direction independently so the walk cannot branch into a sibling's line.
+    for (const table of adjacent) {
+      const seen = new Set();
+      const pending = [selectedPerson];
+      while (pending.length) {
+        const id = pending.pop();
+        if (seen.has(id)) continue;
+        seen.add(id);
+        family.add(id);
+        for (const [next, index] of table.get(id) ?? []) {
+          familyLinks.add(index);
+          pending.push(next);
+        }
+      }
+    }
+  }
+
+  function svg(tag, attrs = {}, content = '') {
+    const node = document.createElementNS(view.namespaceURI, tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    if (content) node.textContent = content;
+    return node;
+  }
+
+  function html(tag, content) {
+    const node = document.createElement(tag);
+    if (content) node.textContent = content;
+    return node;
+  }
+
+  function personLink(id) {
+    const link = html('a', byId.get(id).name);
+    link.href = 'people/' + id + '.html';
+    return link;
+  }
+
+  function list(rows) {
+    const result = html('ul');
+    for (const content of rows) {
+      const item = html('li');
+      item.append(...content);
+      result.append(item);
+    }
+    return result;
+  }
+
+  function pairList(indices) {
+    return list(indices.map(index => {
+      const { parent, child, grade } = links[index];
+      return [personLink(parent), ' → ', personLink(child), ' ', html('small', '(' + gradeLabel(grade) + ')')];
+    }));
+  }
+
+  function showDetails(detail, focus = false) {
+    selectedDetail = detail;
+    detailTitle.textContent = 'Map details';
+    detailContent.replaceChildren();
+    if (detail?.kind === 'place' && members[detail.index].length) {
+      const { index } = detail;
+      const place = places[index];
+      const localLinks = links.flatMap(({ parent, child }, link) =>
+        visibleLink(link) && byId.get(parent).place === index && byId.get(child).place === index ? [link] : []);
+      detailTitle.textContent = place.name;
+      if (place.precision !== 'town') detailContent.append(html('p', 'Approximate location for the area.'));
+      detailContent.append(list(members[index].map(person => [
+        personLink(person.id), ' ', html('small', '(' + person.years + ')')
+      ])));
+      if (localLinks.length) {
+        detailContent.append(html('h3', 'Parent and child born here'), pairList(localLinks));
+      }
+    } else if (detail?.kind === 'route' && routes[detail.index].links.some(visibleLink)) {
+      const route = routes[detail.index];
+      const pairs = route.links.filter(visibleLink);
+      detailTitle.textContent = routeName(route);
+      detailContent.append(html('p', plural(pairs.length, 'parent and child pair', 'parent and child pairs')), pairList(pairs));
+    } else {
+      detailContent.append(html('p', 'Select a place or arrow.'));
+    }
+    if (focus) detailTitle.focus();
+  }
+
+  function options(select, none, choices, value = '') {
+    select.replaceChildren(new Option(none, ''), ...choices.map(([id, label]) => new Option(label, id)));
+    select.value = [...select.options].some(option => option.value === String(value)) ? value : '';
+  }
+
+  function searchPeople() {
+    const terms = normalize(search.value.trim()).split(/\s+/);
+    const choices = people.filter(person => visiblePerson(person) && terms.every(term =>
+      normalize(person.name).includes(term) || person.id.toLowerCase() === term));
+    if (selectedPerson && !choices.some(person => person.id === selectedPerson)) {
+      choices.unshift(byId.get(selectedPerson));
+    }
+    options(personSelect, choices.length ? 'Everyone' : 'No matching names',
+      choices.map(({ id, name }) => [id, name]), selectedPerson);
+  }
+
+  function updateSide() {
+    if (selectedPerson && !visiblePerson(byId.get(selectedPerson))) selectedPerson = '';
+    members = places.map(() => []);
+    for (const person of people) {
+      if (person.place !== null && visiblePerson(person)) members[person.place].push(person);
+    }
+    searchPeople();
+    findFamily();
+    const byLabel = (a, b) => a[1].localeCompare(b[1]);
+    options(placeSelect, 'Choose a place', places.flatMap((place, index) =>
+      members[index].length ? [[index, place.name]] : []).sort(byLabel),
+    selectedDetail?.kind === 'place' ? selectedDetail.index : '');
+    options(routeSelect, 'Choose an arrow', routes.flatMap((route, index) =>
+      route.links.some(visibleLink) ? [[index, routeName(route)]] : []).sort(byLabel),
+    selectedDetail?.kind === 'route' ? selectedDetail.index : '');
+    showDetails(selectedDetail);
+    redraw();
+  }
+
+  function buttonGroup(layer, key, label, activate, className = '') {
+    const group = svg('g', { role: 'button', tabindex: 0, 'aria-label': label, 'data-key': key, class: className });
+    group.append(svg('title', {}, label));
+    group.addEventListener('click', event => { if (!dragged || event.detail === 0) activate(true); });
+    group.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      activate(true);
+    });
+    layer.append(group);
+    return group;
+  }
+
+  const project = (lon, lat) => [
+    width / 2 + (lon - center[0]) * scale,
+    height / 2 + (-lat - center[1]) * scale
+  ];
+
+  function clusterPlaces() {
+    const points = places.flatMap((place, index) => {
+      if (!members[index].length) return [];
+      const [x, y] = project(place.lon, place.lat);
+      const count = members[index].length;
+      return [{ x, y, index, count, active: !selectedPerson || members[index].some(person => family.has(person.id)) }];
+    }).sort((a, b) => Number(b.active) - Number(a.active) || b.count - a.count || a.index - b.index);
+    const groups = [];
+    const positions = [];
+    for (const point of points) {
+      const group = groups.find(group => Math.hypot(group.x - point.x, group.y - point.y) <
+        radius(group.count) + radius(point.count) + 5);
+      if (group) {
+        group.points.push(point);
+        group.count += point.count;
+        positions[point.index] = group;
+      } else {
+        const cluster = { ...point, points: [point] };
+        groups.push(cluster);
+        positions[point.index] = cluster;
+      }
+    }
+    return { groups, positions };
+  }
+
+  function drawRoute(route, index, positions, labels) {
+    const pairs = route.links.filter(visibleLink);
+    const a = positions[route.from];
+    const b = positions[route.to];
+    if (!pairs.length || !a || !b || a === b) return;
+    if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > width + 30 ||
+        Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > height + 30) return;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (length < radius(a.count) + radius(b.count) + 7) return;
+    const normal = [-dy / length, dx / length];
+    const bend = Math.min(75, length * .24);
+    const variants = new Map();
+    for (const pair of pairs) {
+      const key = sideClass(pair) + ' ' + gradeClass(links[pair].grade);
+      variants.set(key, variants.get(key) || !selectedPerson || familyLinks.has(pair));
+    }
+    const active = [...variants.values()].some(Boolean);
+    const group = buttonGroup(routeLayer, 'route-' + index, routeName(route) + ', ' +
+      plural(pairs.length, 'pair', 'pairs'), focus => showDetails({ kind: 'route', index }, focus),
+    'map-route' + (active ? '' : ' map-muted'));
+    const mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    for (const [lane, [css, highlighted]] of [...variants.entries()].entries()) {
+      const curve = bend + (lane - (variants.size - 1) / 2) * 20;
+      const control = [mid[0] + normal[0] * curve, mid[1] + normal[1] * curve];
+      const tip = (point, gap) => {
+        const vx = control[0] - point.x;
+        const vy = control[1] - point.y;
+        const magnitude = Math.hypot(vx, vy);
+        return [point.x + vx / magnitude * gap, point.y + vy / magnitude * gap];
+      };
+      const start = tip(a, radius(a.count) + 2);
+      const end = tip(b, radius(b.count) + 2);
+      const angle = Math.atan2(end[1] - control[1], end[0] - control[0]) * 180 / Math.PI;
+      const path = 'M' + start.join(' ') + ' Q' + control.join(' ') + ' ' + end.join(' ');
+      group.append(svg('path', { d: path, class: 'map-hit' }));
+      const stroke = svg('g', { class: css + (!highlighted && active ? ' map-muted' : '') });
+      stroke.append(svg('path', { d: path, class: 'map-shaft' }),
+        svg('path', { d: 'M0 0 L-9 -4 L-9 4Z', class: 'map-head',
+          transform: 'translate(' + end.join(' ') + ') rotate(' + angle + ')' }));
+      group.append(stroke);
+    }
+    if (pairs.length > 1) {
+      const x = mid[0] + normal[0] * bend / 2;
+      const y = mid[1] + normal[1] * bend / 2;
+      const box = { left: x - 9, right: x + 9, top: y - 9, bottom: y + 9 };
+      if (!labels.some(label => overlap(label, box))) {
+        group.append(svg('text', { x, y, class: 'map-count' }, String(pairs.length)));
+        labels.push(box);
+      }
+    }
+  }
+
+  function drawMarker(group, labels) {
+    const { x, y, count, points, index, active } = group;
+    const r = radius(count);
+    const cluster = points.length > 1;
+    const approximate = !cluster && places[index].precision !== 'town';
+    const label = cluster ? plural(points.length, 'place', 'places') : places[index].name;
+    const description = label + ', ' + plural(count, 'person', 'people') +
+      (cluster ? ', zoom in' : approximate ? ', approximate' : '');
+    const marker = buttonGroup(markerLayer, 'place-' + index, description, focus => {
+      if (cluster) {
+        const lons = points.map(point => places[point.index].lon);
+        const lats = points.map(point => -places[point.index].lat);
+        center = [(Math.min(...lons) + Math.max(...lons)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2];
+        const span = Math.max(Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats));
+        scale = Math.min(maxScale, Math.max(scale * 1.5, Math.min(width, height) * .5 / span));
+        preset = '';
+        view.focus({ preventScroll: true });
+        redraw();
+      } else {
+        showDetails({ kind: 'place', index }, focus);
+      }
+    }, 'map-marker' + (active ? '' : ' map-muted') + (cluster ? ' map-cluster' : ''));
+    marker.append(svg('circle', { cx: x, cy: y, r: Math.max(12, r), class: 'map-marker-hit' }));
+    if (approximate) {
+      marker.append(svg('rect', { x: x - r * .75, y: y - r * .75, width: r * 1.5,
+        height: r * 1.5, transform: 'rotate(45 ' + x + ' ' + y + ')', class: 'map-dot map-area' }));
+    } else {
+      marker.append(svg('circle', { cx: x, cy: y, r, class: 'map-dot' }));
+    }
+    if (cluster || count > 1) marker.append(svg('text', { x, y, class: 'map-marker-count' }, String(count)));
+    const textWidth = label.length * 7;
+    const textX = x + r + 6;
+    const box = { left: textX - 2, top: y - 9, right: textX + textWidth, bottom: y + 9 };
+    if (box.right < width && !labels.some(other => overlap(other, box))) {
+      marker.append(svg('text', { x: textX, y, class: 'map-place-label' }, label));
+      labels.push(box);
+    }
+  }
+
+  function draw() {
+    frame = undefined;
+    if (!width || !height) return;
+    land.setAttribute('transform', 'translate(' + project(0, 0).join(' ') + ') scale(' + scale + ')');
+    const focusedKey = document.activeElement?.getAttribute('data-key');
+    routeLayer.replaceChildren();
+    markerLayer.replaceChildren();
+    const { groups, positions } = clusterPlaces();
+    const onScreen = groups.filter(({ x, y }) => x >= 0 && x <= width && y >= 0 && y <= height);
+    const labels = onScreen.map(({ x, y, count }) => {
+      const r = radius(count) + 2;
+      return { left: x - r, right: x + r, top: y - r, bottom: y + r };
+    });
+    routes.forEach((route, index) => drawRoute(route, index, positions, labels));
+    for (const group of onScreen) drawMarker(group, labels);
+    if (focusedKey) {
+      const next = view.querySelector('[data-key="' + focusedKey + '"]') ?? view;
+      next.focus({ preventScroll: true });
+    }
+  }
+
+  function redraw() {
+    frame ??= requestAnimationFrame(draw);
+  }
+
+  const worldScale = () => Math.min(width / 366, height / 186);
+  function setPreset(name) {
+    preset = name;
+    center = name === 'world' ? [0, 0] : [-91.4, -30.2];
+    scale = name === 'world' ? worldScale() : Math.min(width / 4.95, height / 3.4);
+    redraw();
+  }
+
+  function zoom(factor, x = width / 2, y = height / 2) {
+    const next = Math.max(worldScale(), Math.min(maxScale, scale * factor));
+    center[0] += (x - width / 2) * (1 / scale - 1 / next);
+    center[1] += (y - height / 2) * (1 / scale - 1 / next);
+    scale = next;
+    preset = '';
+    redraw();
+  }
+
+  function pan(dx, dy) {
+    center[0] = Math.max(-180, Math.min(180, center[0] - dx / scale));
+    center[1] = Math.max(-90, Math.min(90, center[1] - dy / scale));
+    preset = '';
+    redraw();
+  }
+
+  new ResizeObserver(([entry]) => {
+    ({ width, height } = entry.contentRect);
+    if (preset) setPreset(preset);
+    else {
+      scale = Math.max(scale, worldScale());
+      redraw();
+    }
+  }).observe(view);
+
+  get('world').addEventListener('click', () => setPreset('world'));
+  get('louisiana').addEventListener('click', () => setPreset('louisiana'));
+  get('out').addEventListener('click', () => zoom(1 / 1.5));
+  get('in').addEventListener('click', () => zoom(1.5));
+  side.addEventListener('change', updateSide);
+  search.addEventListener('input', searchPeople);
+  personSelect.addEventListener('change', () => {
+    selectedPerson = personSelect.value;
+    findFamily();
+    searchPeople();
+    redraw();
+  });
+  for (const [select, other, kind] of [[placeSelect, routeSelect, 'place'], [routeSelect, placeSelect, 'route']]) {
+    select.addEventListener('change', () => {
+      other.value = '';
+      showDetails(select.value === '' ? undefined : { kind, index: Number(select.value) });
+    });
+  }
+
+  view.addEventListener('keydown', event => {
+    const moves = { ArrowLeft: [65, 0], ArrowRight: [-65, 0], ArrowUp: [0, 65], ArrowDown: [0, -65] };
+    if (moves[event.key]) pan(...moves[event.key]);
+    else if (event.key === '+' || event.key === '=') zoom(1.5);
+    else if (event.key === '-' || event.key === '−') zoom(1 / 1.5);
+    else if (event.key === 'Home') setPreset('world');
+    else return;
+    event.preventDefault();
+  });
+
+  const cursor = event => {
+    const bounds = view.getBoundingClientRect();
+    return [event.clientX - bounds.left, event.clientY - bounds.top];
+  };
+  view.addEventListener('wheel', event => {
+    event.preventDefault();
+    const amount = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
+    zoom(Math.exp(-Math.max(-135, Math.min(135, amount)) * .004), ...cursor(event));
+  }, { passive: false });
+
+  const pointers = new Map();
+  let dragged = false;
+  const midpoint = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  view.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || pointers.size >= 2) return;
+    dragged = pointers.size > 0;
+    pointers.set(event.pointerId, cursor(event));
+    if (dragged) for (const id of pointers.keys()) view.setPointerCapture(id);
+  });
+  view.addEventListener('pointermove', event => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const current = cursor(event);
+    if (!dragged && distance(previous, current) < 5) return;
+    if (!dragged) view.setPointerCapture(event.pointerId);
+    dragged = true;
+    view.classList.add('map-dragging');
+    if (pointers.size === 2) {
+      const other = [...pointers].find(([id]) => id !== event.pointerId)[1];
+      const before = midpoint(previous, other);
+      const after = midpoint(current, other);
+      zoom(distance(current, other) / Math.max(1, distance(previous, other)), ...before);
+      pan(after[0] - before[0], after[1] - before[1]);
+    } else {
+      pan(current[0] - previous[0], current[1] - previous[1]);
+    }
+    pointers.set(event.pointerId, current);
+  });
+  function release(event) {
+    pointers.delete(event.pointerId);
+    if (!pointers.size) view.classList.remove('map-dragging');
+  }
+  view.addEventListener('pointerleave', event => {
+    if (!view.hasPointerCapture(event.pointerId)) release(event);
+  });
+  for (const name of ['pointerup', 'pointercancel']) view.addEventListener(name, release);
+  view.addEventListener('lostpointercapture', event => {
+    if (event.target === view) release(event);
+  });
+
+  updateSide();
+})();
