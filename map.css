@@ -1,16 +1,5 @@
 .map-intro { margin-bottom: .9rem; }
-.map-mode {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1rem;
-  margin: 0 0 .65rem;
-  padding: .2rem .65rem;
-  border: 1px solid var(--line);
-}
-.map-mode legend { font-weight: 650; }
-.map-mode label { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.65rem; }
-#map-journey-status:empty { margin: 0; }
-.map-legend [hidden] { display: none; }
+#map-search-status:empty { margin: 0; }
 .map-controls {
   display: flex;
   flex-wrap: wrap;
@@ -64,15 +53,6 @@
 .map-line { width: 1.3rem; border-top: 2px solid var(--route-ink, var(--ink)); }
 .map-chad { --route-ink: var(--map-chad); }
 .map-rachael { --route-ink: var(--map-rachael); }
-.map-line.map-dashed { border-top-style: dashed; }
-.map-line.map-dotted { border-top-style: dotted; }
-.map-line.map-personal-line {
-  width: 1.5rem;
-  height: 3px;
-  border: 0;
-  background: repeating-linear-gradient(to right, currentColor 0 11px, transparent 11px 14px,
-    currentColor 14px 16px, transparent 16px 19px);
-}
 .map-approx {
   width: .66rem;
   height: .66rem;
@@ -114,9 +94,6 @@
 .map-hit { fill: none; stroke: transparent; stroke-width: 16px; pointer-events: stroke; }
 .map-shaft { fill: none; stroke: var(--route-ink); stroke-width: 2px; pointer-events: none; }
 .map-head { fill: var(--route-ink); pointer-events: none; }
-.map-dashed .map-shaft { stroke-dasharray: 6 4; }
-.map-dotted .map-shaft { stroke-dasharray: 1 4; stroke-linecap: round; }
-.map-personal-line .map-shaft { stroke-dasharray: 11 3 2 3; stroke-width: 3px; }
 .map-route:hover .map-shaft, .map-route:focus-visible .map-shaft { stroke-width: 3px; }
 .map-route:focus-visible .map-head, .map-route:focus-visible .map-shaft { stroke: var(--focus); }
 .map-marker-hit { fill: transparent; }

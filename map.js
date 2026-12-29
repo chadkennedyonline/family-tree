@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const get = id => document.getElementById('map-' + id);
-  const { people, places, links, routes: generationRoutes, journeys } = JSON.parse(get('data').textContent);
+  const { people, places, journeys } = JSON.parse(get('data').textContent);
   const byId = new Map(people.map(person => [person.id, person]));
   const view = get('view');
   const land = get('land');
@@ -18,25 +18,21 @@
   const maxScale = 12000;
   const radius = count => Math.min(22, 6 + 1.9 * Math.sqrt(count));
   const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
-  const routeName = ({ from, to }) => from === to ? 'Within ' + places[from].name : places[from].name + ' to ' + places[to].name;
+  const routeName = ({ from, to }) => places[from].name + ' to ' + places[to].name;
   const visiblePerson = person => !side.value || person.id.startsWith(side.value);
-  const visibleLink = index => visiblePerson(byId.get(links[index].child)) &&
-    visiblePerson(byId.get(links[index].parent));
   const byJourney = new Map(journeys.map(journey => [journey.person, journey]));
-  const legs = [];
-  const personalRoutes = new Map();
+  const routeByPlaces = new Map();
   for (const { person, stops } of journeys) {
     for (const [step, move] of stops.slice(1).entries()) {
       const from = stops[step].place;
       const to = move.place;
       const key = from + '/' + to;
-      if (!personalRoutes.has(key)) personalRoutes.set(key, { from, to, links: [] });
-      personalRoutes.get(key).links.push(legs.push({ person, move, origin: stops[step], step: step + 1 }) - 1);
+      if (!routeByPlaces.has(key)) routeByPlaces.set(key, { from, to, legs: [] });
+      routeByPlaces.get(key).legs.push({ person, move, origin: stops[step], step: step + 1 });
     }
   }
+  const routes = [...routeByPlaces.values()];
   const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
-  const gradeClass = grade => grade === 'family says' ? 'map-dotted' : grade === 'probable' ? 'map-dashed' : '';
-  const gradeLabel = grade => grade === 'family says' ? 'Family reported' : grade.charAt(0).toUpperCase() + grade.slice(1);
   const sideClass = id => id.startsWith('C') ? 'map-chad' : 'map-rachael';
   const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   const yearBounds = new Map();
@@ -49,44 +45,10 @@
   let preset = 'world';
   let selectedPerson = '';
   let selectedDetail;
-  let family = new Set();
-  let familyLinks = new Set();
   let members = [];
   let frame;
-  let personal = false;
-  let routes = generationRoutes;
-  const routeVisible = index => personal ? visiblePerson(byId.get(legs[index].person)) : visibleLink(index);
-  const routeHighlighted = index => personal ? legs[index].person === selectedPerson : familyLinks.has(index);
-  const markerHighlighted = person => personal ? person.id === selectedPerson : family.has(person.id);
-
-  const adjacent = [new Map(), new Map()];
-  for (const [index, { parent, child }] of links.entries()) {
-    for (const [table, from, to] of [[adjacent[0], child, parent], [adjacent[1], parent, child]]) {
-      if (!table.has(from)) table.set(from, []);
-      table.get(from).push([to, index]);
-    }
-  }
-
-  function findFamily() {
-    family = new Set();
-    familyLinks = new Set();
-    if (!selectedPerson) return;
-    // Walk each direction independently so the walk cannot branch into a sibling's line.
-    for (const table of adjacent) {
-      const seen = new Set();
-      const pending = [selectedPerson];
-      while (pending.length) {
-        const id = pending.pop();
-        if (seen.has(id)) continue;
-        seen.add(id);
-        family.add(id);
-        for (const [next, index] of table.get(id) ?? []) {
-          familyLinks.add(index);
-          pending.push(next);
-        }
-      }
-    }
-  }
+  const routeVisible = leg => visiblePerson(byId.get(leg.person));
+  const routeHighlighted = leg => leg.person === selectedPerson;
 
   function svg(tag, attrs = {}, content = '') {
     const node = document.createElementNS(view.namespaceURI, tag);
@@ -117,27 +79,14 @@
     return result;
   }
 
-  function pairList(indices) {
-    return list(indices.map(index => {
-      const { parent, child, grade, move } = links[index];
-      const birth = byId.get(child).birthYear;
-      const details = [birth && 'born ' + birth, move && 'moved ' + move.label, gradeLabel(grade)];
-      const items = [personLink(parent), ' → ', personLink(child), ' ',
-        html('small', '(' + details.filter(Boolean).join(', ') + ')')];
-      if (move) items.push(' ', html('small', move.basis));
-      return items;
-    }));
-  }
-
-  function routePairs(route) {
-    const visible = route.links.filter(routeVisible);
+  function routeLegs(route) {
+    const visible = route.legs.filter(routeVisible);
     const highlighted = visible.filter(routeHighlighted);
-    return { pairs: highlighted.length ? highlighted : visible, count: visible.length,
-      active: !selectedPerson || highlighted.length > 0 };
+    return { visible, highlighted, active: !selectedPerson || highlighted.length > 0 };
   }
 
-  function routeYears(pairs) {
-    const moves = pairs.map(index => (personal ? legs : links)[index].move).filter(Boolean);
+  function routeYears(legs) {
+    const moves = legs.map(leg => leg.move);
     if (!moves.length) return '';
     if (moves.every(move => move.label === moves[0].label)) return moves[0].label;
     const ends = moves.flatMap(({ label, from, to }) => {
@@ -161,39 +110,23 @@
     if (detail?.kind === 'place' && members[detail.index].length) {
       const { index } = detail;
       const place = places[index];
-      const localLinks = personal ? [] : links.flatMap(({ parent, child }, link) =>
-        visibleLink(link) && byId.get(parent).place === index && byId.get(child).place === index ? [link] : []);
       detailTitle.textContent = place.name;
       if (place.precision !== 'town') detailContent.append(html('p', 'Approximate location for the area.'));
-      detailContent.append(list(members[index].map(person => [
-        personLink(person.id), ' ', html('small', '(' + person.years + ')')
-      ])));
-      if (localLinks.length) {
-        detailContent.append(html('h3', 'Parent and child born here'), pairList(localLinks));
-      }
-    } else if (detail?.kind === 'route' && routes[detail.index].links.some(routeVisible)) {
+      detailContent.append(list(members[index].flatMap(({ id }) => byJourney.get(id).stops
+        .filter(stop => stop.place === index).map(stop => [
+          personLink(id), ' (' + stop.label + ') ', html('small', stop.basis)
+        ]))));
+    } else if (detail?.kind === 'route' && routes[detail.index].legs.some(routeVisible)) {
       const route = routes[detail.index];
       detailTitle.textContent = routeName(route);
-      if (personal) {
-        detailContent.append(list(route.links.filter(routeVisible).map(index => {
-          const { person, origin, move } = legs[index];
-          return [personLink(person), ' (' + origin.label + ' → ' + move.label + ') ', html('small', move.basis)];
-        })));
-      } else {
-        const { pairs, count } = routePairs(route);
-        const shown = pairs.length < count ? pairs.length + ' of ' : '';
-        detailContent.append(html('p', shown + plural(count, 'parent and child pair', 'parent and child pairs')), pairList(pairs));
-      }
-    } else if (personal && selectedPerson) {
+      detailContent.append(list(route.legs.filter(routeVisible).map(({ person, origin, move, step }) => [
+        personLink(person), ' (move ' + step + ', ' + origin.label + ' → ' + move.label + ') ', html('small', move.basis)
+      ])));
+    } else if (selectedPerson) {
       detailTitle.textContent = byId.get(selectedPerson).name;
-      const journey = byJourney.get(selectedPerson);
-      if (journey) {
-        detailContent.append(personLink(selectedPerson), list(journey.stops.map(stop => [
-          places[stop.place].name + ' (' + stop.label + ') ', html('small', stop.basis)
-        ]), true));
-      } else {
-        detailContent.append(html('p', 'No personal journey is recorded for this person.'));
-      }
+      detailContent.append(personLink(selectedPerson), list(byJourney.get(selectedPerson).stops.map(stop => [
+        places[stop.place].name + ' (' + stop.label + ') ', html('small', stop.basis)
+      ]), true));
     } else {
       detailContent.append(html('p', 'Select a place or arrow.'));
     }
@@ -206,14 +139,30 @@
   }
 
   function searchPeople() {
-    const terms = normalize(search.value.trim()).split(/\s+/);
-    const choices = people.filter(person => visiblePerson(person) && terms.every(term =>
+    const results = get('search-results');
+    const status = get('search-status');
+    const query = normalize(search.value.trim());
+    status.textContent = '';
+    results.replaceChildren();
+    if (!query) return;
+    const terms = query.split(/\s+/);
+    const matches = people.filter(person => terms.every(term =>
       normalize(person.name).includes(term) || person.id.toLowerCase() === term));
-    if (selectedPerson && !choices.some(person => person.id === selectedPerson)) {
-      choices.unshift(byId.get(selectedPerson));
-    }
-    options(personSelect, choices.length ? 'Everyone' : 'No matching names',
-      choices.map(({ id, name }) => [id, name]), selectedPerson);
+    status.textContent = matches.length ? plural(matches.length, 'matching person', 'matching people') + '.' : 'No matching names.';
+    if (!matches.length) return;
+    results.append(list(matches.map(person => {
+      const link = personLink(person.id);
+      if (!byJourney.has(person.id)) return [link, '. No move recorded.'];
+      const button = html('button', 'Show moves');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Show moves for ' + person.name);
+      button.addEventListener('click', () => {
+        if (!visiblePerson(person)) side.value = '';
+        selectPerson(person.id);
+        detailTitle.focus();
+      });
+      return [link, ' ', button];
+    })));
   }
 
   function updateSide() {
@@ -221,36 +170,32 @@
       selectedPerson = '';
       if (preset === 'journey') setPreset('world');
     }
+    const visible = people.filter(person => visiblePerson(person) && byJourney.has(person.id));
+    options(personSelect, 'Everyone', visible.map(({ id, name }) => [id, name]), selectedPerson);
     members = places.map(() => []);
-    for (const person of people.filter(visiblePerson)) {
-      const indices = personal ? byJourney.get(person.id)?.stops.map(stop => stop.place) ?? [] : [person.place];
-      for (const index of new Set(indices)) {
-        if (index !== null) members[index].push(person);
-      }
+    for (const person of visible) {
+      const indices = new Set(byJourney.get(person.id).stops.map(stop => stop.place));
+      for (const index of indices) members[index].push(person);
     }
-    searchPeople();
-    findFamily();
-    const byLabel = (a, b) => a[1].localeCompare(b[1]);
     options(placeSelect, 'Choose a place', places.flatMap((place, index) =>
-      members[index].length ? [[index, place.name]] : []).sort(byLabel),
+      members[index].length ? [[index, place.name]] : []).sort((a, b) => a[1].localeCompare(b[1])),
     selectedDetail?.kind === 'place' ? selectedDetail.index : '');
-    updateRoutes();
-  }
-
-  function updateRoutes() {
     options(routeSelect, 'Choose an arrow', routes.flatMap((route, index) => {
-      const { pairs } = routePairs(route);
-      const years = routeLabels[index] = routeYears(pairs);
-      return pairs.length ? [[index, routeName(route) + (years ? ' (' + years + ')' : '')]] : [];
+      const { visible, highlighted } = routeLegs(route);
+      const years = routeLabels[index] = routeYears(highlighted.length ? highlighted : visible);
+      return visible.length ? [[index, routeName(route) + ' (' + years + ')']] : [];
     }).sort((a, b) => a[1].localeCompare(b[1])),
     selectedDetail?.kind === 'route' ? selectedDetail.index : '');
     showDetails(selectedDetail);
-    const status = get('journey-status');
-    const journey = personal && byJourney.get(selectedPerson);
-    status.textContent = personal && selectedPerson ? journey ?
-      byId.get(selectedPerson).name + ', ' + plural(journey.stops.length, 'stop', 'stops') + '. See Map details for the full journey.' :
-      'No personal journey is recorded for ' + byId.get(selectedPerson).name + '.' : '';
     redraw();
+  }
+
+  function selectPerson(id) {
+    selectedPerson = id;
+    selectedDetail = undefined;
+    if (id) fitJourney();
+    else if (preset === 'journey') setPreset('world');
+    updateSide();
   }
 
   function buttonGroup(layer, key, label, activate, className = '') {
@@ -276,7 +221,7 @@
       if (!members[index].length) return [];
       const [x, y] = project(place.lon, place.lat);
       const count = members[index].length;
-      return [{ x, y, index, count, active: !selectedPerson || members[index].some(markerHighlighted) }];
+      return [{ x, y, index, count, active: !selectedPerson || members[index].some(person => person.id === selectedPerson) }];
     }).sort((a, b) => Number(b.active) - Number(a.active) || b.count - a.count || a.index - b.index);
     const groups = [];
     const positions = [];
@@ -285,10 +230,11 @@
         radius(group.count) + radius(point.count) + 5);
       if (group) {
         group.points.push(point);
-        group.count += point.count;
+        for (const { id } of members[point.index]) group.people.add(id);
+        group.count = group.people.size;
         positions[point.index] = group;
       } else {
-        const cluster = { ...point, points: [point] };
+        const cluster = { ...point, points: [point], people: new Set(members[point.index].map(person => person.id)) };
         groups.push(cluster);
         positions[point.index] = cluster;
       }
@@ -297,31 +243,29 @@
   }
 
   function drawRoute(route, index, positions, labels, yearLabels, segments) {
-    const { pairs, count, active } = routePairs(route);
+    const { visible, highlighted, active } = routeLegs(route);
     const a = positions[route.from];
     const b = positions[route.to];
-    if (!pairs.length || !a || !b || (a === b && route.from !== route.to)) return;
+    if (!visible.length || !a || !b || a === b) return;
     if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > width + 30 ||
         Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > height + 30) return;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const length = Math.hypot(dx, dy);
-    if (a !== b && length < radius(a.count) + radius(b.count) + 7) return;
-    const normal = length ? [-dy / length, dx / length] : [0, -1];
+    if (length < radius(a.count) + radius(b.count) + 7) return;
+    const normal = [-dy / length, dx / length];
     const bend = Math.min(75, length * .24);
     const variants = new Map();
-    for (const pair of route.links.filter(routeVisible)) {
-      const key = personal ? sideClass(legs[pair].person) + ' map-personal-line' :
-        sideClass(links[pair].child) + ' ' + gradeClass(links[pair].grade);
-      variants.set(key, variants.get(key) || !selectedPerson || routeHighlighted(pair));
+    for (const leg of visible) {
+      const key = sideClass(leg.person);
+      variants.set(key, variants.get(key) || !selectedPerson || routeHighlighted(leg));
     }
-    const steps = personal ? pairs.filter(routeHighlighted).map(pair => legs[pair].step) : [];
+    const steps = highlighted.map(leg => leg.step);
     const years = (steps.length ? steps.join(', ') + ' · ' : '') + routeLabels[index];
-    const description = personal ? plural(new Set(route.links.filter(routeVisible).map(pair => legs[pair].person)).size,
-      'person', 'people') : (pairs.length < count ? pairs.length + ' of ' : '') + plural(count, 'pair', 'pairs');
+    const description = plural(new Set(visible.map(leg => leg.person)).size, 'person', 'people');
     const group = buttonGroup(routeLayer, 'route-' + index, routeName(route) +
-      (steps.length ? (steps.length === 1 ? ', leg ' : ', legs ') + steps.join(', ') : '') +
-      (routeLabels[index] ? ', moved ' + routeLabels[index] : '') + ', ' + description,
+      (steps.length ? (steps.length === 1 ? ', move ' : ', moves ') + steps.join(', ') : '') +
+      ', moved ' + routeLabels[index] + ', ' + description,
     focus => showDetails({ kind: 'route', index }, focus),
     'map-route' + (active ? '' : ' map-muted'));
     const mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
@@ -335,16 +279,10 @@
         const magnitude = Math.hypot(vx, vy);
         return [point.x + vx / magnitude * gap, point.y + vy / magnitude * gap];
       };
-      const gap = radius(a.count) + 2;
-      const start = a === b ? [a.x - gap * .7, a.y - gap * .7] : tip(a, gap);
-      const end = a === b ? [a.x + gap * .7, a.y - gap * .7] : tip(b, radius(b.count) + 2);
-      const loop = gap + 16 + lane * 9;
-      const lastControl = a === b ? [a.x + loop, a.y - loop * 1.7] : control;
-      const firstControl = a === b ? [a.x - loop, lastControl[1]] : control;
-      const angle = Math.atan2(end[1] - lastControl[1], end[0] - lastControl[0]) * 180 / Math.PI;
-      const path = 'M' + start.join(' ') + (a === b ?
-        ' C' + firstControl.join(' ') + ' ' + lastControl.join(' ') :
-        ' Q' + control.join(' ')) + ' ' + end.join(' ');
+      const start = tip(a, radius(a.count) + 2);
+      const end = tip(b, radius(b.count) + 2);
+      const angle = Math.atan2(end[1] - control[1], end[0] - control[0]) * 180 / Math.PI;
+      const path = 'M' + start.join(' ') + ' Q' + control.join(' ') + ' ' + end.join(' ');
       group.append(svg('path', { d: path, class: 'map-hit' }));
       const stroke = svg('g', { class: css + (!highlighted && active ? ' map-muted' : '') });
       stroke.append(svg('path', { d: path, class: 'map-shaft' }),
@@ -356,9 +294,7 @@
       labels.push({ left: x - 11, right: x + 11, top: y - 11, bottom: y + 11 });
       const pointAt = t => {
         const u = 1 - t;
-        return start.map((value, axis) => a === b ?
-          u ** 3 * value + 3 * u * t * (u * firstControl[axis] + t * lastControl[axis]) + t ** 3 * end[axis] :
-          u * u * value + 2 * u * t * control[axis] + t * t * end[axis]);
+        return start.map((value, axis) => u * u * value + 2 * u * t * control[axis] + t * t * end[axis]);
       };
       const points = Array.from({ length: curveSteps + 1 }, (_, step) => pointAt(step / curveSteps));
       for (let step = 0; step < curveSteps; step++) {
@@ -466,7 +402,7 @@
     const approximate = !cluster && places[index].precision !== 'town';
     const label = cluster ? plural(points.length, 'place', 'places') : places[index].name;
     const description = label + ', ' + plural(count, 'person', 'people') +
-      (cluster ? ', zoom in' : approximate ? ', approximate' : '');
+      (cluster ? ' with stops here, zoom in' : ' with a stop here' + (approximate ? ', approximate location' : ''));
     const marker = buttonGroup(markerLayer, 'place-' + index, description, focus => {
       if (cluster) {
         const lons = points.map(point => places[point.index].lon);
@@ -509,8 +445,8 @@
     const yearLabels = [];
     const segments = [];
     const routeOrder = routes.map((route, index) => ({ route, index }));
-    if (personal && selectedPerson) routeOrder.sort((a, b) =>
-      Number(routePairs(a.route).active) - Number(routePairs(b.route).active));
+    if (selectedPerson) routeOrder.sort((a, b) =>
+      Number(routeLegs(a.route).active) - Number(routeLegs(b.route).active));
     for (const { route, index } of routeOrder) drawRoute(route, index, positions, labels, yearLabels, segments);
     for (const group of onScreen) drawMarker(group, labels);
     yearLabels.sort((a, b) => Number(b.active) - Number(a.active));
@@ -535,7 +471,7 @@
 
   function fitJourney() {
     const journey = byJourney.get(selectedPerson);
-    if (!personal || !journey || !width || !height) return;
+    if (!journey || !width || !height) return;
     const stops = journey.stops.map(stop => places[stop.place]);
     const lons = stops.map(place => place.lon);
     const lats = stops.map(place => -place.lat);
@@ -578,37 +514,8 @@
   get('out').addEventListener('click', () => zoom(1 / 1.5));
   get('in').addEventListener('click', () => zoom(1.5));
   side.addEventListener('change', updateSide);
-  function updateMode() {
-    personal = document.querySelector('[name="map-mode"]:checked').value === 'personal';
-    routes = personal ? [...personalRoutes.values()] : generationRoutes;
-    for (const id of ['personal-intro', 'personal-legend', 'journey-status']) get(id).hidden = !personal;
-    get('generation-intro').hidden = personal;
-    for (const item of document.querySelectorAll('[data-map-grade]')) item.hidden = personal;
-    get('person-label').textContent = personal ? 'Highlight a journey' : 'Highlight family';
-    get('family-help').textContent = personal ? "Highlights the selected person's own moves." :
-      "Highlights only that person's ancestors and descendants.";
-    get('place-label').textContent = personal ? 'Journey stop' : 'Birthplace';
-    markerLayer.setAttribute('aria-label', personal ? 'Journey stops' : 'Birthplaces');
-    routeLayer.setAttribute('aria-label', personal ? 'Personal moves' : 'Birthplace routes');
-    selectedDetail = undefined;
-    if (!personal && preset === 'journey') setPreset('world');
-    fitJourney();
-    updateSide();
-  }
-  for (const input of document.querySelectorAll('[name="map-mode"]')) input.addEventListener('change', updateMode);
   search.addEventListener('input', searchPeople);
-  personSelect.addEventListener('change', () => {
-    selectedPerson = personSelect.value;
-    if (personal) {
-      selectedDetail = undefined;
-      placeSelect.value = '';
-      if (byJourney.has(selectedPerson)) fitJourney();
-      else if (preset === 'journey') setPreset('world');
-    }
-    findFamily();
-    searchPeople();
-    updateRoutes();
-  });
+  personSelect.addEventListener('change', () => selectPerson(personSelect.value));
   for (const [select, other, kind] of [[placeSelect, routeSelect, 'place'], [routeSelect, placeSelect, 'route']]) {
     select.addEventListener('change', () => {
       other.value = '';
@@ -677,5 +584,5 @@
     if (event.target === view) release(event);
   });
 
-  updateMode();
+  updateSide();
 })();
