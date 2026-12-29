@@ -104,22 +104,23 @@
 .map-dot.map-area { fill: var(--map-halo); stroke: var(--map-marker); stroke-width: 1.5px; stroke-dasharray: 2 2; }
 .map-cluster .map-dot { stroke-width: 2.5px; }
 .map-marker:hover .map-dot, .map-marker:focus-visible .map-dot { stroke: var(--focus); stroke-width: 3px; }
-.map-count, .map-marker-count, .map-place-label {
+.map-route-year, .map-marker-count, .map-place-label {
   font-size: 12px;
   font-weight: 700;
   dominant-baseline: central;
   pointer-events: none;
 }
-.map-count, .map-marker-count { text-anchor: middle; }
+.map-route-year, .map-marker-count { text-anchor: middle; }
 .map-marker-count { fill: var(--map-marker-text); }
 .map-area + .map-marker-count { fill: var(--map-marker); }
-.map-count, .map-place-label {
+.map-route-year, .map-place-label {
   fill: var(--ink);
   stroke: var(--map-halo);
   stroke-width: 3px;
   stroke-linejoin: round;
   paint-order: stroke fill;
 }
+.map-route-year { stroke-width: 4px; }
 #map-help, .map-credit { color: var(--muted); font-size: .875rem; }
 .map-browse { margin-block: .65rem; }
 .map-browse .map-controls { margin-top: .45rem; }
