@@ -189,6 +189,13 @@
   margin: .3rem 0;
 }
 .tree-top .tree-line:hover { background: var(--ring-1); }
+.tree-line-notice {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: .35rem;
+  font-size: .9rem;
+}
+.tree-line-notice :is(strong, span) { display: block; }
 .tree-bar { display: flex; gap: 3px; height: 1.1rem; }
 .tree-bar i { flex: 1; border-radius: 2px; background: color-mix(in srgb, var(--line) 45%, transparent); }
 .tree-bar .tree-bar-filled { background: var(--branch); }

@@ -46,6 +46,19 @@
       return result;
     }
 
+    function exhausted(id, status) {
+      const needs = new Map();
+      let checked;
+      for (const relative of [id, ...summary(id).ancestors]) {
+        if (parents(relative).every(Boolean)) continue;
+        if (!Object.hasOwn(status, relative)) return null;
+        const entry = status[relative];
+        if (!checked || entry.checked < checked) checked = entry.checked;
+        for (const need of entry.needs) needs.set(need.kind + ':' + need.what, need);
+      }
+      return checked ? { checked, needs: [...needs.values()] } : null;
+    }
+
     function parse(hash) {
       const match = /^#(tree|lines)=([CW]\d+(?:\.[CW]\d+)*)$/.exec(hash);
       if (match) {
@@ -75,7 +88,7 @@
       return extend([root], 2).map(path => ({ path, rows: extend(path, 2) }));
     }
 
-    return { parents, routes, summary, parse, search, lines };
+    return { parents, routes, summary, parse, search, lines, exhausted };
   }
 
   const hashFor = ({ view, path }) => '#' + view + '=' + path.join('.');
@@ -87,8 +100,8 @@
   const app = get('tree-app');
   if (!app) return;
 
-  const people = JSON.parse(get('tree-data').textContent);
-  const { parents, routes, summary, parse, search, lines } = createTree(people);
+  const { people, lineStatus } = JSON.parse(get('tree-data').textContent);
+  const { parents, routes, summary, parse, search, lines, exhausted } = createTree(people);
   const input = get('tree-search');
   const hits = get('tree-hits');
   const escape = value => String(value).replace(/[&<>"]/g, char => ({
@@ -101,6 +114,9 @@
     `<button type="button" class="${className}" data-path="${path.join('.')}">${label}</button>`;
   const small = value => value ? '<small>' + escape(value) + '</small>' : '';
   const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
+  const checkedDate = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'
+  });
 
   function branch(path) {
     const maternal = index => parents(path[index])[1] === path[index + 1];
@@ -175,22 +191,43 @@
       card(path, generation) + children + '</div>';
   }
 
+  function lineNotice(status, key) {
+    const kinds = new Set(status.needs.map(need => need.kind));
+    const details = [
+      kinds.has('records') && 'Needs a records request',
+      kinds.has('login') && 'Needs Chad to sign in to a site',
+      ...new Set(status.needs.map(need => need.what)),
+      'Checked ' + checkedDate.format(new Date(status.checked))
+    ].filter(Boolean);
+    return '<span class="tree-line-notice"><strong id="' + key + '-notice">Online searches used up</strong>' +
+      '<span id="' + key + '-details">' + details.map(text => '<span>' + escape(text) + '</span>').join('') + '</span></span>';
+  }
+
   function lineView(root) {
-    const groups = lines(root);
+    const groups = lines(root).map(({ path, rows }) => ({
+      path, rows: rows.map(route => ({ route, status: exhausted(last(route), lineStatus) }))
+    }));
+    const hasNotice = groups.some(({ rows }) => rows.some(({ status }) => status));
     const scale = Math.max(0, summary(root).depth - 3);
-    return '<p id="tree-lines-title" tabindex="-1">One row for each great-great-grandparent. A longer bar means the line has been traced further back. Tap a row to walk through it.</p>' +
+    return '<p id="tree-lines-title" tabindex="-1">One row for each great-great-grandparent. A longer bar means the line has been traced further back. Tap a row to walk through it.' +
+      (hasNotice ? ' Lines without the label still have online searches to do.' : '') + '</p>' +
       (groups.length ? groups.map(({ path, rows }) =>
         `<section class="tree-line-group${branch(path)}"><h2>Through ${escape(name(last(path)))}` +
         (maiden(last(path)) ? ', ' + escape(maiden(last(path))) : '') + '</h2>' +
-        (rows.length ? rows.map(route => {
+        (rows.length ? rows.map(({ route, status }) => {
           const id = last(route);
           const { ancestors, earliest, depth } = summary(id);
           const bar = '<span class="tree-bar" aria-hidden="true">' + Array.from({ length: scale }, (_, index) =>
             index <= depth ? '<i class="tree-bar-filled"></i>' : '<i></i>').join('') + '</span>';
           const text = ancestors.size ? plural(ancestors.size, 'known ancestor') + ', ' +
             (earliest ? 'earliest dated about ' + earliest : 'dates unknown') : 'No parents found yet';
-          return button(route, '<span><strong>' + escape(name(id)) + '</strong>' + small(maiden(id)) +
-            '</span>' + bar + small(text), 'tree-line');
+          const key = 'line-' + route.join('-');
+          return `<button type="button" class="tree-line" data-path="${route.join('.')}"` +
+            ` aria-labelledby="${key}-name${status ? ' ' + key + '-notice' : ''}"` +
+            ` aria-describedby="${key}-count${status ? ' ' + key + '-details' : ''}">` +
+            `<span id="${key}-name"><strong>${escape(name(id))}</strong>${small(maiden(id))}</span>` +
+            bar + `<small id="${key}-count">${escape(text)}</small>` +
+            (status ? lineNotice(status, key) : '') + '</button>';
         }).join('') : '<p>No great-great-grandparents found on this line yet.</p>') + '</section>'
       ).join('') : '<p>No grandparents found yet.</p>');
   }
