@@ -9,10 +9,6 @@
   --focus: #a34313;
   --edge: #536452;
   --ring-1: #dce9d8;
-  --ring-2: #e7ebd4;
-  --ring-3: #ebeadb;
-  --ring-4: #f0e7d7;
-  --ring-5: #f6ecdf;
   --probable: #e8dcec;
   --highlight: #f5d7a0;
 }
@@ -27,10 +23,6 @@
     --focus: #ffbc74;
     --edge: #aebba5;
     --ring-1: #324435;
-    --ring-2: #3d4737;
-    --ring-3: #434438;
-    --ring-4: #484136;
-    --ring-5: #4b3f3a;
     --probable: #494052;
     --highlight: #654b2c;
   }
@@ -54,33 +46,8 @@ h1 { font-size: clamp(2rem, 5vw, 3.1rem); margin: .25rem 0 1rem; padding-bottom:
 h2 { font-size: 1.55rem; margin: 1.4rem 0 .5rem; }
 h3 { font-size: 1.22rem; margin: .8rem 0 .35rem; }
 p { margin: .55rem 0 .85rem; }
-.switcher { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; border: 0; padding: 0; margin: .5rem 0; }
-.switcher legend { padding: 0; color: var(--muted); font-size: .9rem; }
-.switcher label { cursor: pointer; }
-.switcher input { accent-color: var(--link); }
 .legend { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; padding: 0; list-style: none; font-size: .88rem; }
 .legend li { display: flex; align-items: center; gap: .4rem; }
-.legend i { width: 1.33rem; height: .87rem; border: 2px solid var(--edge); background: var(--ring-2); }
-.legend .probable { border-style: dashed; background: var(--probable); }
-.legend .reported { border-style: dotted; }
-.fan-fit { margin: 0 0 .5rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: .25rem; font: inherit; padding: .25rem .6rem; cursor: pointer; }
-.fan-scroll { width: min(100vw - 3rem, 125rem); margin-left: 50%; transform: translateX(-50%); max-height: 80svh; overflow: auto; border: 1px solid var(--line); border-radius: .3rem; background: var(--surface); overscroll-behavior-inline: contain; }
-.fan-scroll svg { display: block; height: auto; }
-.fan-scroll.fitted { max-height: none; }
-.fan-scroll.fitted svg { width: 100%; min-width: 75rem; }
-.fan-print { display: none; }
-.segment path { stroke: var(--edge); stroke-width: 1.8; fill: var(--ring-1); }
-.ring-2 path { fill: var(--ring-2); }
-.ring-3 path { fill: var(--ring-3); }
-.ring-4 path { fill: var(--ring-4); }
-.ring-5 path { fill: var(--ring-5); }
-.probable path { fill: var(--probable); stroke-dasharray: 6 4; stroke-width: 2.3; }
-.reported path { stroke-dasharray: 1 4; stroke-width: 2.5; stroke-linecap: round; }
-.segment text { fill: var(--ink); font: 650 14px ui-monospace, Consolas, monospace; text-anchor: middle; pointer-events: none; }
-.segment .fan-years { font-size: 12px; font-weight: 500; fill: var(--muted); }
-.segment.root text { font: bold 21px Georgia, serif; }
-a.segment:hover path, a.segment:focus-visible path { fill: var(--highlight); stroke: var(--focus); stroke-width: 4; }
-a.segment:hover text, a.segment:focus-visible text { text-decoration: underline; }
 #search { display: block; width: min(100%, 26rem); margin: .25rem 0; padding: .47rem .65rem; border: 1px solid var(--line); border-radius: .25rem; background: var(--surface); color: var(--ink); font: inherit; }
 #search-status { color: var(--muted); }
 .directory { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 2rem; }
@@ -120,14 +87,10 @@ figcaption { line-height: 1.4; padding-top: .35rem; }
   .directory section { margin-bottom: 1.3rem; }
 }
 @media print {
-  :root { color-scheme: light; --paper: white; --surface: white; --ink: black; --muted: #333; --line: #999; --link: #174065; --focus: #a34313; --edge: #444; --ring-1: #e4ebdf; --ring-2: #eaeedc; --ring-3: #efecdf; --ring-4: #f3ebdd; --ring-5: #f7efe4; --probable: #e8dcec; --highlight: #f5d7a0; }
+  :root { color-scheme: light; --paper: white; --surface: white; --ink: black; --muted: #333; --line: #999; --link: #174065; --focus: #a34313; --edge: #444; --ring-1: #e4ebdf; --probable: #e8dcec; --highlight: #f5d7a0; }
   body { font-size: 10pt; }
   .frame { width: 100%; }
-  .masthead, .switcher, .fan-fit, .skip, #search, label[for=search] { display: none; }
-  .infobox, .gallery figure, .fan-scroll { break-inside: avoid; }
-  .fan-scroll { width: 100%; margin: 0; transform: none; max-height: none; overflow: visible; print-color-adjust: exact; }
-  .fan-scroll svg, .fan-scroll.fitted svg { width: 100%; min-width: 0; height: auto; }
-  .fan-print { display: block; columns: 2; padding-left: 1.25rem; }
-  .fan-print ul { padding-left: 1.1rem; }
+  .masthead, .skip, #search, label[for=search] { display: none; }
+  .infobox, .gallery figure { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
 }

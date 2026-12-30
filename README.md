@@ -1,3 +1,3 @@
 # Family tree
 
-A fan chart, a world map and a page for each person. Open index.html.
+Open index.html for the step-through tree, Family lines, a world map and a page for each person.
