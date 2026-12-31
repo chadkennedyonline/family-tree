@@ -134,7 +134,11 @@
     const parent = people[path.at(-2)].m?.[0] === last(path) ? 'mother' : 'father';
     const prefix = ['', '', 'grand', 'great-grand'][generation] ??
       (generation === 4 ? 'great-great-grand' : ordinal(generation - 2) + '-great-grand');
-    return subject(path) + '’s ' + prefix + parent;
+    const uncertain = path.some((id, index) => {
+      const edge = index && [people[path[index - 1]].f, people[path[index - 1]].m].find(item => item?.[0] === id);
+      return edge?.[1] === 'probable';
+    });
+    return (uncertain ? 'Probably ' : '') + subject(path) + '’s ' + prefix + parent;
   }
 
   function grade(path) {
